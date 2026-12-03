@@ -133,7 +133,7 @@ class CaptioningRNN:
         #     array of shape (N, T, V).                                            #
         # (5) Use (temporal) softmax to compute loss using captions_out, ignoring  #
         #     the points where the output word is <NULL> using the mask above.     #
-        #                                                                          #       
+        #                                                                          #
         # Please ensure that your implementation is agnostic of the input tensors  #
         # data types.                                                              #
         #                                                                          #
@@ -141,6 +141,16 @@ class CaptioningRNN:
         #                                                                          #
         # You also don't have to implement the backward pass.                      #
         ############################################################################
+        h0 = affine_forward(features, W_proj, b_proj)
+        word_vectors = word_embedding_forward(captions_in, W_embed)
+        if self.cell_type == "rnn":
+            h = rnn_forward(word_vectors, h0, Wx, Wh, b)
+        elif self.cell_type == "lstm":
+            h = lstm_forward(word_vectors, h0, Wx, Wh, b)
+
+        scores = temporal_affine_forward(h, W_vocab, b_vocab)
+
+        loss = temporal_softmax_loss(scores, captions_out, mask)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
@@ -205,6 +215,28 @@ class CaptioningRNN:
         # NOTE: we are still working over minibatches in this function. Also if   #
         # you are using an LSTM, initialize the first cell state to zeros.        #
         ###########################################################################
+        h0 = affine_forward(features, W_proj, b_proj)
+        current_word = captions.new_full((N,), self._start)
+        prev_c = torch.zeros_like(h0)
+        prev_h = h0
+        for i in range(max_length):
+            word_vector = W_embed[current_word]
+            if self.cell_type == "rnn":
+                next_h = rnn_step_forward(word_vector, prev_h, Wx, Wh, b)
+                scores = affine_forward(next_h, W_vocab, b_vocab)
+                wordid = scores.argmax(dim=1)
+                captions[:, i] = wordid
+                prev_h = next_h
+            elif self.cell_type == "lstm":
+                next_h, next_c = lstm_step_forward(
+                    word_vector, prev_h, prev_c, Wx, Wh, b
+                )
+                scores = affine_forward(next_h, W_vocab, b_vocab)
+                wordid = scores.argmax(dim=1)
+                captions[:, i] = wordid
+                prev_h = next_h
+                prev_c = next_c
+            current_word = wordid
 
         ############################################################################
         #                             END OF YOUR CODE                             #

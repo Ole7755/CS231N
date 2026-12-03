@@ -1,6 +1,6 @@
-# CS231n 作业：本地运行版
+# CS231n 作业：本地开发，远程运行
 
-本项目保存斯坦福 CS231n 课程的个人学习代码，并将原本面向 Google Colab 的笔记本调整为本地 Jupyter 环境运行。
+本项目保存斯坦福 CS231n 课程的个人学习代码。本地只负责实现作业中的 `.py` 文件；笔记本、测试和训练均在远程环境运行，数据集仅保存在远程环境。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -10,9 +10,9 @@
 
 课程材料来源：[Stanford CS231n](https://cs231n.stanford.edu/)。
 
-## 安装环境
+## 远程运行环境
 
-使用 **Conda 创建 Python 3.11 环境**，并从项目根目录执行以下命令。安装全部依赖需要访问 PyPI 和 GitHub；OpenAI CLIP 从固定 Git 提交安装，因此还需要 Git。
+将代码同步到远程后，在远程使用 **Conda 创建 Python 3.11 环境**，并从项目根目录执行以下命令。安装全部依赖需要访问 PyPI 和 GitHub；OpenAI CLIP 从固定 Git 提交安装，因此还需要 Git。
 
 ```bash
 conda create -n cs231n python=3.11 pip -y
@@ -25,7 +25,7 @@ jupyter lab
 
 ## 数据集目录
 
-三个作业共享项目根目录下的 `dataset/`，数据文件不提交到 Git：
+本地数据集及其符号链接已清理，保留各作业的数据下载脚本。远程运行时，三个作业可共享项目根目录下的 `dataset/`，数据文件不提交到 Git：
 
 ```text
 dataset/
@@ -34,9 +34,9 @@ dataset/
 └── coco_captioning/      # 运行相关 notebook 时按需下载
 ```
 
-各作业 `cs231n/datasets/` 中保留指向共享数据的相对符号链接，因此现有
-notebook 的读取路径仍然可用。作业 3 的 `data/cifar-10-batches-py` 也指向同一份
-CIFAR-10，供 torchvision 使用。通过 `notebook_utils.ensure_dataset` 下载的数据
-会存入共享目录。
+在远程环境调用 `notebook_utils.setup_assignment` 时，会为已有共享数据创建各作业
+`cs231n/datasets/` 中的相对符号链接，并为作业 3 创建供 torchvision 使用的
+`data/cifar-10-batches-py` 链接。通过 `notebook_utils.ensure_dataset` 下载的数据
+会存入共享目录。数据下载和笔记本执行均应在远程环境进行。
 
 
