@@ -352,7 +352,12 @@ class PatchEmbedding(nn.Module):
         # step. Once the patches are flattened, embed them into latent vectors     #
         # using the projection layer.                                              #
         ############################################################################
-
+        N, C, H, W = x.shape
+        p = self.patch_size
+        patches = x.reshape(N, C, H // p, p, W // p, p)
+        patches = patches.permute(0, 2, 4, 1, 3, 5)
+        patches = patches.reshape(N, self.num_patches, self.patch_dim)
+        out = self.proj(patches)
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
