@@ -58,7 +58,7 @@ def simclr_loss_naive(out_left, out_right, tau):
         numerator = torch.exp(sim(z_k, z_k_N) / tau)
         for anchor in (k, k + N):
             denominator = sum(
-                torch.exp(sum(out[anchor], out[j]) / tau)
+                torch.exp(sim(out[anchor], out[j]) / tau)
                 for j in range(2 * N)
                 if j != anchor
             )
