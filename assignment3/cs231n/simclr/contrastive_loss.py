@@ -62,7 +62,7 @@ def simclr_loss_naive(out_left, out_right, tau):
                 for j in range(2 * N)
                 if j != anchor
             )
-        total_loss += -torch.log(numerator / denominator)
+            total_loss += -torch.log(numerator / denominator)
         ##############################################################################
         #                               END OF YOUR CODE                             #
         ##############################################################################
