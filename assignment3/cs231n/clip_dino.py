@@ -24,7 +24,11 @@ def get_similarity_no_loop(text_features, image_features):
     ############################################################################
     # TODO: Compute the cosine similarity. Do NOT use for loops.               #
     ############################################################################
-
+    text_norms = text_features.norm(dim=1, keepdim=True)
+    text_f = text_features / text_norms
+    image_norms = image_features.norm(dim=1, keepdim=True)
+    image_f = image_features / image_norms
+    similarity = text_f @ image_f.T
     ############################################################################
     #                             END OF YOUR CODE                             #
     ############################################################################
@@ -33,8 +37,7 @@ def get_similarity_no_loop(text_features, image_features):
 
 
 @torch.no_grad()
-def clip_zero_shot_classifier(clip_model, clip_preprocess, images,
-                              class_texts, device):
+def clip_zero_shot_classifier(clip_model, clip_preprocess, images, class_texts, device):
     """Performs zero-shot image classification using a CLIP model.
 
     Args:
@@ -54,25 +57,33 @@ def clip_zero_shot_classifier(clip_model, clip_preprocess, images,
         List[str]: Predicted class label for each image, selected from the
             given class_texts.
     """
-    
+
     pred_classes = []
 
     ############################################################################
     # TODO: Find the class labels for images.                                  #
     ############################################################################
-
+    images_tensor = torch.stack(
+        [clip_preprocess(Image.fromarray(img)) for img in images]
+    ).to(device)
+    text_tokens = clip.tokenize(class_texts).to(device)
+    text_features = clip_model.encode_text(text_tokens)
+    img_features = clip_model.encode_image(images_tensor)
+    similarities = get_similarity_no_loop(text_features, img_features)
+    pred_indices = similarities.argmax(dim=0).cpu().tolist()
+    pred_classes = [class_texts[i] for i in pred_indices]
     ############################################################################
     #                             END OF YOUR CODE                             #
     ############################################################################
 
     return pred_classes
-  
+
 
 class CLIPImageRetriever:
     """
     A simple image retrieval system using CLIP.
     """
-    
+
     @torch.no_grad()
     def __init__(self, clip_model, clip_preprocess, images, device):
         """
@@ -88,12 +99,19 @@ class CLIPImageRetriever:
         # computation for each text query. You may end up NOT using the above      #
         # similarity function for most compute-optimal implementation.#
         ############################################################################
+        self.clip_model = clip_model
+        self.device = device
+
+        self.images_tensor = torch.stack(
+            [clip_preprocess(Image.fromarray(img)) for img in images]
+        ).to(device)
+        img_features = clip_model.encode_image(self.images_tensor)
+        self.img_features = img_features / img_features.norm(dim=1, keepdim=True)
 
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
-        pass
-    
+
     @torch.no_grad()
     def retrieve(self, query: str, k: int = 2):
         """
@@ -111,13 +129,19 @@ class CLIPImageRetriever:
         ############################################################################
         # TODO: Retrieve the indices of top-k images.                              #
         ############################################################################
+        text_tokens = clip.tokenize([query]).to(self.device)
+        text_features = self.clip_model.encode_text(text_tokens)
+        text_features = text_features / text_features.norm(dim=1, keepdim=True)
+        sim = text_features @ self.img_features.T
+        scores = torch.squeeze(sim, dim=0)
+        top_indices = scores.topk(k).indices.tolist()
 
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
         return top_indices
 
-  
+
 class DavisDataset:
     def __init__(self, data_dir="data/tensorflow_datasets"):
         # TensorFlow is needed only for DAVIS, not the CLIP exercises above.
@@ -125,55 +149,59 @@ class DavisDataset:
         import tensorflow_datasets as tfds
 
         # Keep the GPU available for the PyTorch models in this notebook.
-        tf.config.set_visible_devices([], 'GPU')
+        tf.config.set_visible_devices([], "GPU")
         self.tfds = tfds
         self.davis = tfds.load(
-            'davis/480p', split='validation', as_supervised=False,
+            "davis/480p",
+            split="validation",
+            as_supervised=False,
             data_dir=data_dir,
         )
-        self.img_tsfm = T.Compose([
-            T.Resize((480, 480)), T.ToTensor(),
-            T.Normalize((0.485,0.456,0.406), (0.229,0.224,0.225)),
-        ])
-        
-      
+        self.img_tsfm = T.Compose(
+            [
+                T.Resize((480, 480)),
+                T.ToTensor(),
+                T.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+            ]
+        )
+
     def get_sample(self, index):
         assert index < len(self.davis)
         ds_iter = iter(self.tfds.as_numpy(self.davis))
-        for i in range(index+1):
+        for i in range(index + 1):
             video = next(ds_iter)
-        frames, masks = video['video']['frames'], video['video']['segmentations']
+        frames, masks = video["video"]["frames"], video["video"]["segmentations"]
         print(f"video {video['metadata']['video_name'].decode()}  {len(frames)} frames")
         return frames, masks
-    
+
     def process_frames(self, frames, dino_model, device):
         res = []
         for f in frames:
             f = self.img_tsfm(Image.fromarray(f))[None].to(device)
             with torch.no_grad():
-              tok = dino_model.get_intermediate_layers(f, n=1)[0]
+                tok = dino_model.get_intermediate_layers(f, n=1)[0]
             res.append(tok[0, 1:])
 
         res = torch.stack(res)
         return res
-    
+
     def process_masks(self, masks, device):
         res = []
         for m in masks:
-            m = cv2.resize(m, (60,60), cv2.INTER_NEAREST)
+            m = cv2.resize(m, (60, 60), cv2.INTER_NEAREST)
             res.append(torch.from_numpy(m).long().flatten(-2, -1))
         res = torch.stack(res).to(device)
         return res
-    
+
     def mask_frame_overlay(self, processed_mask, frame):
         H, W = frame.shape[:2]
         mask = processed_mask.detach().cpu().numpy()
         mask = mask.reshape((60, 60))
         mask = cv2.resize(
-            mask.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST)
+            mask.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST
+        )
         overlay = create_segmentation_overlay(mask, frame.copy())
         return overlay
-        
 
 
 def create_segmentation_overlay(segmentation_mask, image, alpha=0.5):
@@ -188,7 +216,9 @@ def create_segmentation_overlay(segmentation_mask, image, alpha=0.5):
     Returns:
         np.ndarray: Image with segmentation overlay (shape: (H, W, 3), dtype: uint8).
     """
-    assert segmentation_mask.shape[:2] == image.shape[:2], "Segmentation and image size mismatch"
+    assert segmentation_mask.shape[:2] == image.shape[:2], (
+        "Segmentation and image size mismatch"
+    )
     assert image.dtype == np.uint8, "Image must be of type uint8"
 
     # Generate deterministic colors for each class using a fixed colormap
@@ -219,7 +249,7 @@ def compute_iou(pred, gt, num_classes):
 
 
 class DINOSegmentation:
-    def __init__(self, device, num_classes: int, inp_dim : int = 384):
+    def __init__(self, device, num_classes: int, inp_dim: int = 384):
         """
         Initialize the DINOSegmentation model.
 
@@ -238,11 +268,15 @@ class DINOSegmentation:
         # function to train classify each DINO feature vector into a seg. class.   #
         # It can be a linear layer or two layer neural network.                    #
         ############################################################################
-
+        self.device = device
+        self.model = nn.Linear(inp_dim, num_classes).to(device)
+        self.criterion = nn.CrossEntropyLoss()
+        self.optimizer = torch.optim.Adam(
+            self.model.parameters(), lr=1e-4, weight_decay=1e-4
+        )
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
-        pass
 
     def train(self, X_train, Y_train, num_iters=500):
         """Train the segmentation model using the provided training data.
@@ -255,12 +289,20 @@ class DINOSegmentation:
         ############################################################################
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
+        self.model.train()
+        X_train = X_train.to(self.device)
+        Y_train = Y_train.to(self.device).long()
+        for iter in range(num_iters):
+            self.optimizer.zero_grad()
 
+            logits = self.model(X_train)
+            loss = self.criterion(logits, Y_train)
+            loss.backward()
+            self.optimizer.step()
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################
-        pass
-    
+
     @torch.no_grad()
     def inference(self, X_test):
         """Perform inference on the given test DINO feature vectors.
@@ -275,7 +317,10 @@ class DINOSegmentation:
         ############################################################################
         # TODO: Train your model for `num_iters` steps.                            #
         ############################################################################
-
+        self.model.eval()
+        X_test = X_test.to(self.device)
+        logits = self.model(X_test)
+        pred_classes = logits.argmax(dim=1)
         ############################################################################
         #                             END OF YOUR CODE                             #
         ############################################################################

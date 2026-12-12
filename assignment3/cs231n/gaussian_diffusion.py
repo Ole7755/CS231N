@@ -23,7 +23,9 @@ class GaussianDiffusion(nn.Module):
         assert objective in {
             "pred_noise",
             "pred_x_start",
-        }, "objective must be either pred_noise (predict noise) or pred_x_start (predict image start)"
+        }, (
+            "objective must be either pred_noise (predict noise) or pred_x_start (predict image start)"
+        )
 
         # A helper function to register some constants as buffers to ensure that
         # they are on the same device as model parameters.
@@ -102,7 +104,9 @@ class GaussianDiffusion(nn.Module):
         # Transform x_t and noise to get x_start according to Eq.(4) and Eq.(14).
         # Look at the coeffs in `__init__` method and use the `extract` function.
         ####################################################################
-
+        signal = extract(self.sqrt_alphas_cumprod, t, x_t.shape)
+        noise_scale = extract(self.sqrt_one_minus_alphas_cumprod, t, x_t.shape)
+        x_start = (x_t - noise_scale * noise) / signal
         ####################################################################
         return x_start
 
@@ -121,7 +125,9 @@ class GaussianDiffusion(nn.Module):
         # Transform x_t and noise to get x_start according to Eq.(4) and Eq.(14).
         # Look at the coeffs in `__init__` method and use the `extract` function.
         ####################################################################
-
+        signal = extract(self.sqrt_alphas_cumprod, t, x_t.shape)
+        noise_scale = extract(self.sqrt_one_minus_alphas_cumprod, t, x_t.shape)
+        pred_noise = (x_t - signal * x_start) / noise_scale
         ####################################################################
         return pred_noise
 
@@ -172,7 +178,7 @@ class GaussianDiffusion(nn.Module):
         #   4. Get the mean and std for q(x_{t-1} | x_t, x_0) using self.q_posterior,
         #      and sample x_{t-1}.
         ##################################################################
-        
+
         ##################################################################
 
         return x_tm1
